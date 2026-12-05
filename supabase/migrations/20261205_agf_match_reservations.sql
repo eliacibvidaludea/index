@@ -20,6 +20,7 @@ DECLARE
   v_reserved numeric;
   v_new_available numeric;
   v_match_id uuid;
+  v_has_match boolean := false;
 BEGIN
   IF auth.uid() IS NULL OR auth.role() <> 'authenticated' THEN
     RAISE EXCEPTION 'Debes iniciar sesión para gestionar una reserva';
@@ -63,13 +64,14 @@ BEGIN
   FROM public.matches
   WHERE listing_id = p_listing_id AND order_id = p_order_id
   FOR UPDATE;
+  v_has_match := FOUND;
 
   IF p_action = 'reserve' THEN
     IF v_order.status IN ('cancelled', 'delivered', 'in_transit') THEN
       RAISE EXCEPTION 'El pedido ya no admite nuevas reservas';
     END IF;
 
-    IF FOUND AND v_match.status = 'accepted' THEN
+    IF v_has_match AND v_match.status = 'accepted' THEN
       RETURN v_match.id;
     END IF;
 
@@ -94,7 +96,7 @@ BEGIN
 
     v_new_available := v_available - p_quantity_kg;
 
-    IF FOUND THEN
+    IF v_has_match THEN
       UPDATE public.matches
       SET quantity_kg = p_quantity_kg,
           agreed_price_per_kg = v_listing.price_per_kg,
@@ -129,7 +131,7 @@ BEGIN
   END IF;
 
   -- Cancelación: solo antes de que el transportador recoja el pedido.
-  IF NOT FOUND OR v_match.status <> 'accepted' THEN
+  IF NOT v_has_match OR v_match.status <> 'accepted' THEN
     RAISE EXCEPTION 'No existe una reserva activa para liberar';
   END IF;
 
