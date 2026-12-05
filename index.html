@@ -597,7 +597,7 @@ function tg(){var h=document.querySelector("header"),n=h&&h.querySelector("nav")
 function ev(t,d,u,x){var o={t:new Date().toISOString(),tipo:t,det:d||"",usr:u||"Sistema"};if(x)o.x=x;S.ev.push(o);if(S.ev.length>500)S.ev.shift()}
 function hs(id,e,u){var x=X(id);(x.h=x.h||[]).push({t:new Date().toISOString(),e:e,u:u||"Sistema"})}
 function hf(t){return t?new Date(t).toLocaleString("es-CO",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—"}
-function ofd(o){var c=0;for(var k in S.x){var q=S.x[k];if(q&&q.kgc&&k.split("|")[0]==o.id&&cm(k))c+=q.kgc}return Math.max(0,Math.round((+o.cant-c)*100)/100)}
+function ofd(o){if(o.remote)return Math.max(0,Math.round((+o.cant)*100)/100);var c=0;for(var k in S.x){var q=S.x[k];if(q&&q.kgc&&k.split("|")[0]==o.id&&cm(k))c+=q.kgc}return Math.max(0,Math.round((+o.cant-c)*100)/100)}
 function hue(t){var h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))%360;return h}
 function opt(L,k,sel){var s={},o="";L.forEach(function(x){var v=(x[k]||"").trim();if(v&&!s[norm(v)])s[norm(v)]=v});Object.keys(s).sort().forEach(function(n){o+='<option value="'+esc(s[n])+'"'+(sel&&norm(sel)==n?" selected":"")+'>'+esc(s[n])+'</option>'});return o}
 var LEAF='<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21v-8"/><path d="M12 13c0-4 3-7 8-7 0 5-3 8-8 7z"/><path d="M12 15c0-3-2-5-6-5 0 4 2 6 6 5z"/></svg>';
