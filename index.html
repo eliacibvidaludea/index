@@ -401,7 +401,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catc
 S=load();
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function norm(s){return String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim()}
-function fmt(f){try{return new Date(f+"T00:00").toLocaleDateString("es-CO",{day:"numeric",month:"short"})}catch(e){return f}}
+function fmt(f){if(!f)return"No registrada";var d=new Date(String(f).length===10?String(f)+"T12:00:00":f);if(isNaN(d.getTime()))return"No registrada";return d.toLocaleDateString("es-CO",{day:"numeric",month:"short",year:"numeric"})}
 function days(f){return Date.parse(f)/864e5}
 function cop(n){return n?"$"+Number(n).toLocaleString("es-CO"):"—"}
 function today(){return new Date().toLocaleDateString("en-CA")}
@@ -645,7 +645,11 @@ async function agfLoadTransportData(){
   var dr=await q;
   if(dr.error)throw dr.error;
   AGF.deliveries=(dr.data||[]).map(function(d){
-   var o=d.orders||S.demands.filter(function(x){return x.id===d.order_id})[0]||{};
+   var fallback=S.demands.filter(function(x){return x.id===d.order_id})[0]||{};
+   var nested=d.orders||{};
+   var o=Object.assign({},fallback,nested);
+   if(o.quantity_kg==null&&o.cant!=null)o.quantity_kg=o.cant;
+   if(!o.required_date&&o.fecha)o.required_date=o.fecha;
    var t=AGF.transporters.filter(function(x){return x.id===d.transporter_id})[0]||{};
    return Object.assign({},d,{order:o,transporter:t});
   });
@@ -709,7 +713,7 @@ function fTr(){
 function tout(){agfLogout()}
 function stp(d){
  var o=d.order||{},pickup=d.pickup_address||"Ubicación de recogida no registrada",dest=d.delivery_address||"Dirección de entrega no registrada";
- return '<div class="box"><span class="tag '+(d.status==="delivered"?"g":d.status==="picked_up"?"w":"w")+'">'+(d.status==="assigned"?"Asignado":d.status==="picked_up"?"Recogido / en tránsito":d.status==="delivered"?"Entregado":esc(d.status))+'</span><h3>'+esc(o.products&&o.products.name||o.producto||"Pedido")+' · '+fk(o.quantity_kg||o.cant||0)+' kg</h3><p><b>Recogida:</b> '+esc(pickup)+'<br><b>Entrega:</b> '+esc(dest)+'<br><b>Fecha solicitada:</b> '+fmt(o.required_date||o.fecha||"")+'</p><div class="acts">'+(pickup?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pickup)+'">Ver recogida</a>':'')+(dest?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(dest)+'">Ver entrega</a>':'')+(d.status==="assigned"?'<button class="btn" onclick="agfSetDeliveryStatus(\''+esc(d.id)+'\',\'picked_up\')">Confirmar recogida</button>':d.status==="picked_up"?'<button class="btn" onclick="agfSetDeliveryStatus(\''+esc(d.id)+'\',\'delivered\')">Confirmar entrega</button>':d.status==="delivered"?'<small>Entregado: '+hf(d.delivered_at)+'</small>':'')+'</div></div>'
+ return '<div class="box"><span class="tag '+(d.status==="delivered"?"g":d.status==="picked_up"?"w":"w")+'">'+(d.status==="assigned"?"Asignado":d.status==="picked_up"?"Recogido / en tránsito":d.status==="delivered"?"Entregado":esc(d.status))+'</span><h3>'+esc(o.products&&o.products.name||o.producto||"Pedido")+' · '+fk(o.quantity_kg??o.cant??0)+' kg</h3><p><b>Recogida:</b> '+esc(pickup)+'<br><b>Entrega:</b> '+esc(dest)+'<br><b>Fecha solicitada:</b> '+fmt(o.required_date||o.fecha)+'</p><div class="acts">'+(pickup?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pickup)+'">Ver recogida</a>':'')+(dest?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(dest)+'">Ver entrega</a>':'')+(d.status==="assigned"?'<button class="btn" onclick="agfSetDeliveryStatus(\''+esc(d.id)+'\',\'picked_up\')">Confirmar recogida</button>':d.status==="picked_up"?'<button class="btn" onclick="agfSetDeliveryStatus(\''+esc(d.id)+'\',\'delivered\')">Confirmar entrega</button>':d.status==="delivered"?'<small>Entregado: '+hf(d.delivered_at)+'</small>':'')+'</div></div>'
 }
 function TP(t){
  var M=AGF.deliveries||[],pending=M.filter(function(d){return d.status!=="delivered"}),done=M.filter(function(d){return d.status==="delivered"});
