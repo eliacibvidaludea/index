@@ -637,13 +637,13 @@ async function agfLoadTransportData(){
   if(tr.error)throw tr.error;
   AGF.transporters=tr.data||[];
   AGF.transporterRecord=AGF.transporters.filter(function(x){return x.profile_id===AGF.user.id})[0]||null;
-  var q=SB.from("deliveries").select("id,order_id,transporter_id,pickup_address,delivery_address,pickup_latitude,pickup_longitude,delivery_latitude,delivery_longitude,status,estimated_delivery,delivered_at,created_at").order("created_at",{ascending:false});
+  var q=SB.from("deliveries").select("id,order_id,transporter_id,pickup_address,delivery_address,pickup_latitude,pickup_longitude,delivery_latitude,delivery_longitude,status,estimated_delivery,delivered_at,created_at,orders(id,quantity_kg,required_date,quality,municipality,address,products(name),businesses(name))").order("created_at",{ascending:false});
   if(AGF.profile.role==="transporter"&&AGF.transporterRecord)q=q.eq("transporter_id",AGF.transporterRecord.id);
   else if(AGF.profile.role==="transporter"&&!AGF.transporterRecord){AGF.deliveries=[];return}
   var dr=await q;
   if(dr.error)throw dr.error;
   AGF.deliveries=(dr.data||[]).map(function(d){
-   var o=S.demands.filter(function(x){return x.id===d.order_id})[0]||{};
+   var o=d.orders||S.demands.filter(function(x){return x.id===d.order_id})[0]||{};
    var t=AGF.transporters.filter(function(x){return x.id===d.transporter_id})[0]||{};
    return Object.assign({},d,{order:o,transporter:t});
   });
