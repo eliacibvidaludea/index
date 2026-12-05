@@ -351,7 +351,7 @@ html[data-theme=dark] .pfm:has(.pimg.ld){background:#fff}
 // Configuracion publica: completa URL y Publishable/anon key. Nunca pegues service_role aqui.
 var AGF_SUPABASE_URL="https://aebzpypzdipsgeaqeayj.supabase.co";
 var AGF_SUPABASE_ANON_KEY="sb_publishable_UFBbUbHGlJ9E35HLpekJAg_HAXdR2H_";
-var SB=null,AGF={user:null,profile:null,ready:false,configured:false};
+var SB=null,AGF={user:null,profile:null,ready:false,configured:false,transporters:[],deliveries:[],transporterRecord:null,transportLoading:false};
 function agfConfigured(){return !!(window.supabase&&AGF_SUPABASE_URL.indexOf("https://")===0&&AGF_SUPABASE_ANON_KEY.length>30&&AGF_SUPABASE_URL.indexOf("PEGA_AQUI")<0&&AGF_SUPABASE_ANON_KEY.indexOf("PEGA_AQUI")<0)}
 function agfInit(){if(!agfConfigured()){AGF.ready=true;render();return}try{SB=window.supabase.createClient(AGF_SUPABASE_URL,AGF_SUPABASE_ANON_KEY);AGF.configured=true;SB.auth.getSession().then(async function(r){AGF.user=r.data.session?r.data.session.user:null;if(AGF.user){await agfLoadProfile();await agfSyncCore()}AGF.ready=true;render()});SB.auth.onAuthStateChange(function(ev,session){AGF.user=session?session.user:null;if(!AGF.user){AGF.profile=null;AGF.ready=true;render()}else{setTimeout(async function(){await agfLoadProfile();await agfSyncCore();AGF.ready=true;render()},0)}})}catch(e){AGF.ready=true;console.error(e);render()}}
 async function agfLoadProfile(){if(!SB||!AGF.user)return;var r=await SB.from("profiles").select("id,full_name,phone,role,status").eq("id",AGF.user.id).maybeSingle();AGF.profile=r.data||null;if(r.error)console.error("Error consultando profiles",r.error.message)}
@@ -364,6 +364,7 @@ async function agfSyncCore(){
   if(or.error)throw or.error;
   S.offers=(lr.data||[]).map(function(x){return{id:x.id,finca:x.farms&&x.farms.name||"Productor AgroFresh",producto:x.products&&x.products.name||"Producto",cant:Number(x.available_kg??x.quantity_kg??0),fecha:x.harvest_date,precio:Number(x.price_per_kg||0),calidad:x.quality||"Primera",ubic:x.municipality||"",dir:x.address||x.village||"",tel:"",obs:"",unidad:"kg",pid:pid(x.products&&x.products.name||"Producto"),remote:true}});
   S.demands=(or.data||[]).map(function(x){return{id:x.id,nombre:x.businesses&&x.businesses.name||"Comprador AgroFresh",producto:x.products&&x.products.name||"Producto",cant:Number(x.quantity_kg||0),fecha:x.required_date,precio:Number(x.max_price_per_kg||0),calidad:x.quality||"Primera",ubic:x.municipality||"",dir:x.address||"",tel:"",obs:"",unidad:"kg",pid:pid(x.products&&x.products.name||"Producto"),remote:true}});
+  await agfLoadTransportData();
   save();
  }catch(e){console.error("AgroFresh: no se pudieron sincronizar publicaciones y pedidos",e);toast("No se pudo actualizar la información compartida: "+(e.message||"Error de conexión"),"err")}
 }
@@ -628,24 +629,98 @@ function HV(id){var h=R(id).h||[];return h.length?'<label>Historial del pedido</
 function DB(m){var s=st(m.id),x=R(m.id);if(s=="Confirmado")return'<button class="btn" onclick="dsp(\''+esc(m.id)+'\')">Marcar como despachado</button><br>';if(x.desp)return'<small>Despachado: '+hf(x.desp.t)+'</small><br>';return''}
 function dsp(id){var m=matches().filter(function(r){return r.id==id})[0];if(!m)return;if(norm(m.o.finca)!=norm(U.fin||"")){toast("Solo el productor dueño de la cosecha puede despachar. Escribe el nombre exacto de tu finca.","warn");return}if(st(id)!="Confirmado"){toast("Solo se despachan pedidos confirmados.","warn");return}
 ask("Marcar como despachado","¿Confirmas que "+fk(m.kg)+" kg de "+m.o.producto.toLowerCase()+" para "+m.d.nombre+" ya salieron? El restaurante recibirá un aviso.","Sí, despachar",function(){if(st(id)!="Confirmado")return;var x=X(id),n=new Date().toISOString();x.desp={t:n,u:m.o.finca};S.status[id]="En camino";hs(id,"En camino (despachado)",m.o.finca);ev("pedido_despachado",id,m.o.finca);S.nt.push({id:"n"+Date.now(),para:norm(m.d.nombre),msg:"Tu pedido de "+m.o.producto.toLowerCase()+" ("+fk(m.kg)+" kg) fue despachado y va en camino.",t:n,l:0});if(save())toast("Pedido despachado. El restaurante fue notificado.");rp()})}
-function TU(){try{var i=sessionStorage.getItem("agf_tr");return S.tr.filter(function(x){return x.id==i&&x.act})[0]}catch(e){}}
-function fTr(){var t=TU();if(AGF.user&&AGF.profile&&AGF.profile.role==="transporter"&&!t)return '<div class="box"><h1>Cuenta de transportador autenticada</h1><p>Tu inicio de sesión está conectado con Supabase. La asignación y consulta de rutas se conectará a la base de datos en el siguiente paso.</p></div>';return t?TP(t):'<h1>Acceso del transportador</h1><p class="sub">Ingresa con tu celular y el código que te dio el coordinador.</p><form class="box gate" novalidate onsubmit="return tlo(event)"><div id="terr" role="alert"></div><label for="tt">Celular</label><input id="tt" type="tel" inputmode="numeric" autocomplete="tel"><label for="tp">Código (PIN)</label><input id="tp" type="password" inputmode="numeric" autocomplete="current-password"><div class="acts"><button class="btn" type="submit">Ingresar</button></div></form>'}
-function tlo(e){e.preventDefault();var n=wn(document.getElementById("tt").value),p=document.getElementById("tp").value,t=S.tr.filter(function(x){return x.act&&wn(x.tel)==n&&x.pin==hh("agf-tr|"+p)})[0];if(!t){document.getElementById("terr").innerHTML='<div class="wn"><b>El celular o el código no coinciden.</b></div>';return false}try{sessionStorage.setItem("agf_tr",t.id)}catch(x){}ev("sesion_transportador","","Transportador",{transportador:t.nombre});save();render();return false}
-function tout(){try{sessionStorage.removeItem("agf_tr")}catch(e){}go("")}
-function stp(m,k){var x=R(m.id),q=k=="R",d=q?x.pk:x.dl,r=S.rest.filter(function(z){return norm(z.rnombre)==norm(m.d.nombre)})[0]||{},nom=q?m.o.finca:m.d.nombre,dir=q?[m.o.dir,m.o.ubic].filter(Boolean).join(", "):(r.rdir?r.rdir+(r.rbarrio?", "+r.rbarrio:""):(m.d.dir||m.d.ubic||"")),tel=q?(m.o.tel||""):(m.d.tel||r.rtel||"");
-return'<div class="box"><span class="tag '+(d?"g":"w")+'">'+(q?"Recogida":"Entrega")+' · '+(d?"Completada":"Pendiente")+'</span><h3>'+esc(nom)+'</h3><p>'+(q?"Finca":"Establecimiento")+': '+esc(nom)+'<br>'+(dir?'Dirección o ubicación: '+esc(dir):'Sin dirección registrada')+(tel?'<br>Contacto: <a href="tel:'+esc(wn(tel))+'">'+esc(tel)+'</a>':'')+'<br>Productos: '+esc(m.o.producto)+' · <b>'+fk(m.kg)+' kg</b></p><div class="acts">'+(dir?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(dir)+'">Abrir en Google Maps</a>':'')+(d?'<small>'+hf(d.t)+'</small>':'<button class="btn" '+(!q&&!x.pk?'disabled title="Primero completa la recogida"':'')+' onclick="tfin(\''+esc(m.id)+'\',\''+k+'\')">Marcar '+(q?"recogida":"entrega")+' como completada</button>')+'</div>'+(q?'':GB(m.id))+'</div>'}
-function TP(t){var M=matches().filter(function(m){return R(m.id).tr==t.id}),pk=0,en=0,H=[];M.forEach(function(m){var x=R(m.id);if(!x.pk)pk++;if(!x.dl)en++;if(x.pk)H.push({t:x.pk.t,e:"Recogida de "+m.o.producto.toLowerCase()+" en "+m.o.finca});if(x.dl)H.push({t:x.dl.t,e:"Entrega a "+m.d.nombre})});
-return'<div class="acts"><button class="btn s sm" onclick="tout()">Cerrar sesión</button></div><h1>Hola, '+esc(t.nombre)+'</h1><div class="kpi"><div><b>'+M.length+'</b><span>pedidos asignados</span></div><div><b>'+pk+'</b><span>recogidas pendientes</span></div><div><b>'+en+'</b><span>entregas pendientes</span></div><div><b>'+en+'</b><span>rutas activas</span></div></div><h2>Mis paradas</h2>'+(M.filter(function(m){return!R(m.id).dl}).map(function(m){return stp(m,"R")+stp(m,"E")}).join("")||'<p class="empty">No tienes paradas pendientes.</p>')+'<h2>Historial de actividades</h2>'+(H.length?'<ul class="hv">'+H.sort(function(a,b){return a.t<b.t?1:-1}).map(function(d){return'<li>'+hf(d.t)+' · '+esc(d.e)+'</li>'}).join("")+'</ul>':'<p class="empty">Aún no has completado actividades.</p>')}
-function tfin(id,k){var t=TU();if(!t)return;var m=matches().filter(function(r){return r.id==id})[0],x=X(id);if(!m||x.tr!=t.id){toast("Este pedido no está asignado a ti.","warn");return}if(k=="R"?x.pk:x.dl)return;if(k=="E"&&!x.pk){toast("Primero completa la recogida.","warn");return}
-ask(k=="R"?"Completar recogida":"Completar entrega","¿Confirmas que "+(k=="R"?"recogiste":"entregaste")+" "+fk(m.kg)+" kg de "+m.o.producto.toLowerCase()+(k=="R"?" en "+m.o.finca:" a "+m.d.nombre)+"?","Sí, confirmar",function(){var x=X(id);if(k=="R"?x.pk:x.dl)return;var n=new Date().toISOString();if(k=="R"){x.pk={t:n,u:t.nombre};hs(id,"Recogida completada",t.nombre);ev("recogida_completada",id,t.nombre,{min:Math.round((new Date(n)-new Date(x.asg))/6e4)})}else{x.dl={t:n,u:t.nombre};S.status[id]="Entregado";delete (S.gps||{})[id];if(GW[id]!=null){navigator.geolocation.clearWatch(GW[id]);delete GW[id]}hs(id,"Entregado",t.nombre);ev("entrega_completada",id,t.nombre,{min:Math.round((new Date(n)-new Date(x.pk.t))/6e4)});S.nt.push({id:"n"+Date.now(),para:norm(m.d.nombre),msg:"Tu pedido de "+m.o.producto.toLowerCase()+" ("+fk(m.kg)+" kg) fue entregado.",t:n,l:0})}if(save())toast("Actividad registrada.");render()})}
-function TRP(){var T=S.tr,M=matches(),P=M.filter(function(m){return st(m.id)=="En camino"&&!R(m.id).tr}),A=M.filter(function(m){return R(m.id).tr});
-var h='<div class="box"><h2 style="margin-top:0">Registrar transportador</h2><form novalidate onsubmit="return trAdd(event)"><div id="terr2"></div><div class="row"><div><label for="rn">Nombre *</label><input id="rn"></div><div><label for="rt">Celular *</label><input id="rt" type="tel"></div><div><label for="rp">Código de acceso (4 a 8 dígitos) *</label><input id="rp" type="password" inputmode="numeric"></div></div><div class="acts"><button class="btn" type="submit">Registrar transportador</button></div></form></div>';
-h+='<div class="box sc"><h2 style="margin-top:0">Transportadores</h2><table><tr><th>Nombre</th><th>Celular</th><th>Asignados</th><th>Estado</th><th></th></tr>'+(T.map(function(t){var n=A.filter(function(m){return R(m.id).tr==t.id}).length;return'<tr><td>'+esc(t.nombre)+'</td><td>'+esc(t.tel)+'</td><td>'+n+'</td><td>'+(t.act?'<span class="tag g">Disponible</span>':'<span class="tag w">Inactivo</span>')+'</td><td><button class="btn s sm" onclick="trTg(\''+t.id+'\')">'+(t.act?"Desactivar":"Activar")+'</button></td></tr>'}).join("")||'<tr><td colspan="5">Aún no hay transportadores.</td></tr>')+'</table></div>';
-h+='<div class="box"><h2 style="margin-top:0">Pedidos despachados pendientes de transporte</h2>'+(P.length?P.map(function(m){return'<label class="ck"><input type="checkbox" class="tck" value="'+esc(m.id)+'"> '+esc(m.o.producto)+' · '+fk(m.kg)+' kg · '+esc(m.o.finca)+' → '+esc(m.d.nombre)+' ('+fmt(m.d.fecha)+')</label>'}).join("")+'<label for="ts">Asignar a</label><select id="ts">'+T.filter(function(t){return t.act}).map(function(t){return'<option value="'+t.id+'">'+esc(t.nombre)+'</option>'}).join("")+'</select><div class="acts"><button class="btn" onclick="trAs()">Asignar pedidos seleccionados</button></div>':'<p class="empty">No hay pedidos despachados esperando transporte.</p>')+'</div>';
-return h+'<div class="box sc"><h2 style="margin-top:0">Estado de las rutas</h2><table><tr><th>Pedido</th><th>Transportador</th><th>Recogida</th><th>Entrega</th><th>Estado</th></tr>'+(A.map(function(m){var x=R(m.id),t=S.tr.filter(function(q){return q.id==x.tr})[0]||{},late=!x.dl&&m.d.fecha<today();return'<tr><td>'+esc(m.o.producto)+' · '+fk(m.kg)+' kg<br><small>'+esc(m.o.finca)+' → '+esc(m.d.nombre)+'</small></td><td>'+esc(t.nombre||"—")+'</td><td>'+(x.pk?'<span class="tag g">'+hf(x.pk.t)+'</span>':'<span class="tag w">Pendiente</span>')+'</td><td>'+(x.dl?'<span class="tag g">'+hf(x.dl.t)+'</span>':'<span class="tag w">Pendiente</span>')+'</td><td>'+(late?'<span class="tag r">Retrasado</span>':x.dl?'<span class="tag g">Completado</span>':'En ruta')+'</td></tr>'}).join("")||'<tr><td colspan="5">Aún no hay rutas asignadas.</td></tr>')+'</table></div>'}
-function trAdd(e){e.preventDefault();var n=document.getElementById("rn").value.trim(),t=wn(document.getElementById("rt").value),p=document.getElementById("rp").value,er=document.getElementById("terr2"),m=function(x){er.innerHTML='<div class="wn"><b>'+x+'</b></div>';return false};if(!n)return m("Escribe el nombre del transportador.");if(t.length<10)return m("Escribe un celular válido.");if(!/^\d{4,8}$/.test(p))return m("El código debe tener entre 4 y 8 dígitos.");if(S.tr.some(function(x){return wn(x.tel)==t}))return m("Ya existe un transportador con ese celular.");S.tr.push({id:"t"+Date.now(),nombre:n,tel:t,pin:hh("agf-tr|"+p),act:1});ev("transportador_registrado","","Coordinador",{transportador:n});if(save())toast("Transportador registrado.");render();return false}
-function trTg(id){var t=S.tr.filter(function(x){return x.id==id})[0];if(t){t.act=t.act?0:1;save();render()}}
-function trAs(){var t=document.getElementById("ts"),c=[].slice.call(document.querySelectorAll(".tck:checked")).map(function(i){return i.value});if(!t||!t.value){toast("Registra un transportador disponible primero.","warn");return}if(!c.length){toast("Selecciona al menos un pedido.","warn");return}var tr=S.tr.filter(function(x){return x.id==t.value})[0],n=0;c.forEach(function(id){var x=X(id);if(x.tr||st(id)!="En camino")return;x.tr=tr.id;x.asg=new Date().toISOString();hs(id,"Asignado a "+tr.nombre,"Coordinador");ev("asignacion_transporte",id,"Coordinador",{transportador:tr.nombre});n++});if(save())toast(n+" pedido(s) asignado(s) a "+tr.nombre+".");render()}
+async function agfLoadTransportData(){
+ if(!SB||!AGF.user||!AGF.profile||AGF.profile.status!=="active")return;
+ AGF.transportLoading=true;
+ try{
+  var tr=await SB.from("transporters").select("id,profile_id,vehicle_type,vehicle_plate,capacity_kg,availability,created_at,profiles(full_name,phone,role,status)").order("created_at",{ascending:false});
+  if(tr.error)throw tr.error;
+  AGF.transporters=tr.data||[];
+  AGF.transporterRecord=AGF.transporters.filter(function(x){return x.profile_id===AGF.user.id})[0]||null;
+  var q=SB.from("deliveries").select("id,order_id,transporter_id,pickup_address,delivery_address,pickup_latitude,pickup_longitude,delivery_latitude,delivery_longitude,status,estimated_delivery,delivered_at,created_at").order("created_at",{ascending:false});
+  if(AGF.profile.role==="transporter"&&AGF.transporterRecord)q=q.eq("transporter_id",AGF.transporterRecord.id);
+  else if(AGF.profile.role==="transporter"&&!AGF.transporterRecord){AGF.deliveries=[];return}
+  var dr=await q;
+  if(dr.error)throw dr.error;
+  AGF.deliveries=(dr.data||[]).map(function(d){
+   var o=S.demands.filter(function(x){return x.id===d.order_id})[0]||{};
+   var t=AGF.transporters.filter(function(x){return x.id===d.transporter_id})[0]||{};
+   return Object.assign({},d,{order:o,transporter:t});
+  });
+ }catch(e){console.error("AgroFresh: error cargando transporte",e);AGF.transportError=e.message||"No fue posible consultar el módulo de transporte"}
+ finally{AGF.transportLoading=false}
+}
+async function agfRefreshTransportData(){AGF.transportError="";await agfSyncCore();render()}
+function agfTransporterName(t){return t&&t.profiles&&t.profiles.full_name||"Transportador"}
+function agfTransporterPhone(t){return t&&t.profiles&&t.profiles.phone||""}
+async function agfCreateTransporter(e){
+ e.preventDefault();
+ if(!SB||AGF.profile.role!=="transporter")return false;
+ var type=document.getElementById("agf-vehicle-type").value.trim(),plate=document.getElementById("agf-vehicle-plate").value.trim().toUpperCase(),capacity=Number(document.getElementById("agf-vehicle-capacity").value);
+ if(!type||!plate||!(capacity>0)){toast("Completa el tipo de vehículo, placa y capacidad en kg.","warn");return false}
+ var b=document.getElementById("agf-transporter-save");b.disabled=true;b.textContent="Guardando…";
+ var r=await SB.from("transporters").insert({profile_id:AGF.user.id,vehicle_type:type,vehicle_plate:plate,capacity_kg:capacity,availability:true}).select("id").single();
+ b.disabled=false;b.textContent="Registrar vehículo";
+ if(r.error){toast("No se pudo registrar el transportador: "+r.error.message,"err");return false}
+ await agfLoadTransportData();toast("Registro de transportador guardado en Supabase.");render();return false
+}
+function agfDeliveryMatch(orderId){
+ var m=matches().filter(function(x){return x.d.id===orderId&&x.o&&x.o.id})[0];
+ return m||null;
+}
+async function agfAssignDelivery(orderId){
+ if(AGF.profile.role!=="coordinator")return;
+ var sel=document.getElementById("agf-assign-"+orderId),transporterId=sel&&sel.value;
+ if(!transporterId){toast("Selecciona un transportador disponible.","warn");return}
+ var m=agfDeliveryMatch(orderId);
+ if(!m){toast("No se encontró una cosecha compatible para este pedido; revisa producto y fecha.","warn");return}
+ var already=AGF.deliveries.filter(function(d){return d.order_id===orderId})[0];
+ var payload={order_id:orderId,transporter_id:transporterId,pickup_address:[m.o.dir,m.o.ubic].filter(Boolean).join(", ")||m.o.finca,delivery_address:[m.d.dir,m.d.ubic].filter(Boolean).join(", ")||m.d.nombre,status:"assigned"};
+ var r=already
+  ?await SB.from("deliveries").update({transporter_id:transporterId,status:"assigned"}).eq("id",already.id)
+  :await SB.from("deliveries").insert(payload);
+ if(r.error){toast("No se pudo asignar la entrega: "+r.error.message,"err");return}
+ await agfLoadTransportData();toast("Pedido asignado al transportador.");render()
+}
+async function agfSetDeliveryStatus(id,next){
+ var d=AGF.deliveries.filter(function(x){return x.id===id})[0];
+ if(!d)return;
+ if(next==="picked_up"&&d.status!=="assigned"){toast("La recogida solo puede marcarse después de la asignación.","warn");return}
+ if(next==="delivered"&&d.status!=="picked_up"){toast("Primero debes confirmar la recogida.","warn");return}
+ var patch={status:next};
+ if(next==="delivered")patch.delivered_at=new Date().toISOString();
+ var r=await SB.from("deliveries").update(patch).eq("id",id);
+ if(r.error){toast("Supabase rechazó la actualización. Verifica la política UPDATE de deliveries para transportadores: "+r.error.message,"err");return}
+ await agfLoadTransportData();toast(next==="picked_up"?"Recogida registrada.":"Entrega completada.");render()
+}
+function TU(){return AGF.transporterRecord||null}
+function fTr(){
+ if(!AGF.user||!AGF.profile||AGF.profile.role!=="transporter")return '<div class="box"><h1>Acceso no autorizado</h1></div>';
+ if(AGF.transportLoading)return '<div class="box">Cargando tu información de transporte…</div>';
+ if(AGF.transportError)return '<div class="box"><h2>No fue posible cargar el módulo</h2><p>'+esc(AGF.transportError)+'</p><button class="btn" onclick="agfRefreshTransportData()">Reintentar</button></div>';
+ if(!AGF.transporterRecord)return '<h1>Completa tu registro de transportador</h1><p class="sub">Registra los datos del vehículo para que el coordinador pueda asignarte pedidos.</p><form class="box" onsubmit="return agfCreateTransporter(event)"><label for="agf-vehicle-type">Tipo de vehículo</label><input id="agf-vehicle-type" required placeholder="Camioneta, camión, moto…"><label for="agf-vehicle-plate">Placa</label><input id="agf-vehicle-plate" required maxlength="10"><label for="agf-vehicle-capacity">Capacidad (kg)</label><input id="agf-vehicle-capacity" type="number" min="1" step="1" required><div class="acts"><button class="btn" id="agf-transporter-save" type="submit">Registrar vehículo</button></div></form>';
+ return TP(AGF.transporterRecord)
+}
+function tout(){agfLogout()}
+function stp(d){
+ var o=d.order||{},pickup=d.pickup_address||"Ubicación de recogida no registrada",dest=d.delivery_address||"Dirección de entrega no registrada";
+ return '<div class="box"><span class="tag '+(d.status==="delivered"?"g":d.status==="picked_up"?"w":"w")+'">'+(d.status==="assigned"?"Asignado":d.status==="picked_up"?"Recogido / en tránsito":d.status==="delivered"?"Entregado":esc(d.status))+'</span><h3>'+esc(o.products&&o.products.name||o.producto||"Pedido")+' · '+fk(o.quantity_kg||o.cant||0)+' kg</h3><p><b>Recogida:</b> '+esc(pickup)+'<br><b>Entrega:</b> '+esc(dest)+'<br><b>Fecha solicitada:</b> '+fmt(o.required_date||o.fecha||"")+'</p><div class="acts">'+(pickup?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pickup)+'">Ver recogida</a>':'')+(dest?'<a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(dest)+'">Ver entrega</a>':'')+(d.status==="assigned"?'<button class="btn" onclick="agfSetDeliveryStatus(\''+esc(d.id)+'\',\'picked_up\')">Confirmar recogida</button>':d.status==="picked_up"?'<button class="btn" onclick="agfSetDeliveryStatus(\''+esc(d.id)+'\',\'delivered\')">Confirmar entrega</button>':d.status==="delivered"?'<small>Entregado: '+hf(d.delivered_at)+'</small>':'')+'</div></div>'
+}
+function TP(t){
+ var M=AGF.deliveries||[],pending=M.filter(function(d){return d.status!=="delivered"}),done=M.filter(function(d){return d.status==="delivered"});
+ return '<div class="acts"><button class="btn s sm" onclick="agfRefreshTransportData()">Actualizar rutas</button></div><h1>Hola, '+esc(agfTransporterName(t))+'</h1><div class="kpi"><div><b>'+M.length+'</b><span>pedidos asignados</span></div><div><b>'+pending.length+'</b><span>rutas pendientes</span></div><div><b>'+done.length+'</b><span>entregas completadas</span></div><div><b>'+esc(t.vehicle_type||"—")+'</b><span>vehículo</span></div></div><h2>Mis rutas</h2>'+(pending.map(stp).join("")||'<p class="empty">No tienes rutas pendientes.</p>')+'<h2>Historial de entregas</h2>'+(done.map(stp).join("")||'<p class="empty">Aún no has completado entregas.</p>')
+}
+function TRP(){
+ var T=AGF.transporters||[],M=AGF.deliveries||[],available=T.filter(function(t){return t.availability!==false}),orders=matches().filter(function(m){return !M.some(function(d){return d.order_id===m.d.id})});
+ var h='<div class="acts"><button class="btn s sm" onclick="agfRefreshTransportData()">Actualizar información</button></div><div class="box"><h2 style="margin-top:0">Transportadores registrados</h2><div class="sc"><table><tr><th>Nombre</th><th>Celular</th><th>Vehículo</th><th>Placa</th><th>Capacidad</th><th>Estado</th></tr>'+(T.map(function(t){return '<tr><td>'+esc(agfTransporterName(t))+'</td><td>'+esc(agfTransporterPhone(t))+'</td><td>'+esc(t.vehicle_type||"—")+'</td><td>'+esc(t.vehicle_plate||"—")+'</td><td>'+fk(t.capacity_kg||0)+' kg</td><td>'+(t.availability!==false?'<span class="tag g">Disponible</span>':'<span class="tag w">No disponible</span>')+'</td></tr>'}).join("")||'<tr><td colspan="6">Aún no hay transportadores registrados.</td></tr>')+'</table></div></div>';
+ h+='<div class="box"><h2 style="margin-top:0">Asignar pedidos a transportadores</h2><p class="hp">Se muestran pedidos con una coincidencia de producto y fecha en el catálogo.</p>'+(orders.map(function(m){return '<div class="box"><b>'+esc(m.d.producto)+' · '+fk(m.kg)+' kg</b><p>'+esc(m.o.finca)+' → '+esc(m.d.nombre)+' · '+fmt(m.d.fecha)+'</p><label for="agf-assign-'+esc(m.d.id)+'">Transportador</label><select id="agf-assign-'+esc(m.d.id)+'">'+available.map(function(t){return '<option value="'+esc(t.id)+'">'+esc(agfTransporterName(t))+' · '+esc(t.vehicle_plate||"sin placa")+'</option>'}).join("")+'</select><button class="btn" '+(!available.length?"disabled":"")+' onclick="agfAssignDelivery(\''+esc(m.d.id)+'\')">Asignar ruta</button></div>'}).join("")||'<p class="empty">No hay pedidos pendientes de asignación con coincidencias disponibles.</p>')+'</div>';
+ h+='<div class="box sc"><h2 style="margin-top:0">Seguimiento de rutas</h2><table><tr><th>Pedido</th><th>Transportador</th><th>Recogida</th><th>Entrega</th><th>Estado</th></tr>'+(M.map(function(d){var o=d.order||{},t=d.transporter||{};return '<tr><td>'+esc(o.products&&o.products.name||o.producto||"Pedido")+' · '+fk(o.quantity_kg||o.cant||0)+' kg</td><td>'+esc(agfTransporterName(t))+'</td><td>'+esc(d.pickup_address||"—")+'</td><td>'+esc(d.delivery_address||"—")+'</td><td>'+esc(d.status)+'</td></tr>'}).join("")||'<tr><td colspan="5">Aún no hay rutas asignadas.</td></tr>')+'</table></div>';
+ return h
+}
+function trAs(){toast("Selecciona un pedido y asígnalo desde la sección de rutas.","warn")}
+function trAdd(){toast("El transportador debe crear su cuenta e ingresar para registrar su vehículo.","warn")}
+function trTg(){toast("La disponibilidad se administra desde el registro del transportador.","warn")}
+function tfin(id,k){var d=AGF.deliveries.filter(function(x){return x.id===id})[0];if(!d)return;agfSetDeliveryStatus(id,k==="R"?"picked_up":"delivered")}
 function ACT0(){var E=S.ev,c=function(t){return E.filter(function(e){return e.tipo==t}).length},b=E.filter(function(e){return e.tipo=="catalogo_busqueda"}),sr=b.filter(function(e){return e.x&&e.x.resultados==0}).length,av=function(t){var a=E.filter(function(e){return e.tipo==t&&e.x&&e.x.min!=null}).map(function(e){return e.x.min});return a.length?Math.round(a.reduce(function(s,v){return s+v},0)/a.length)+" min":"—"},K=[["Búsquedas en el catálogo",b.length],["Búsquedas sin resultados",sr],["Pedidos despachados",c("pedido_despachado")],["Asignaciones a transportadores",c("asignacion_transporte")],["Recogidas completadas",c("recogida_completada")],["Entregas completadas",c("entrega_completada")],["Tiempo medio asignación a recogida",av("recogida_completada")],["Tiempo medio recogida a entrega",av("entrega_completada")]];
 return'<div class="kpi">'+K.map(function(k){return'<div><b>'+k[1]+'</b><span>'+k[0]+'</span></div>'}).join("")+'</div><div class="box sc"><h2 style="margin-top:0">Últimos eventos</h2><table><tr><th>Fecha</th><th>Evento</th><th>Usuario</th><th>Detalle</th></tr>'+(E.slice(-15).reverse().map(function(e){return'<tr><td>'+hf(e.t)+'</td><td>'+esc(e.tipo.replace(/_/g," "))+'</td><td>'+esc(e.usr)+'</td><td><small>'+esc(e.x?Object.keys(e.x).map(function(k){return k+": "+e.x[k]}).join(" · "):e.det)+'</small></td></tr>'}).join("")||'<tr><td colspan="4">Aún no hay eventos.</td></tr>')+'</table></div>'}
 ICO.push(SV+'<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg>');
